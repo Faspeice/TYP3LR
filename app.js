@@ -8,6 +8,14 @@ const specs = [
     { name: "UmC", min_val: 1e-3, max_val: 1.6, step: 10e-3, allow_zero: true },
     { name: "η", min_val: -1, max_val: 1, step: 2, allow_zero: false }
 ];
+// Связь ID поля с именем аргумента и индексом в specs
+const fieldMapping = {
+    'inp-eta': { argName: 'η', specIndex: 3 },
+    'inp-fC': { argName: 'fC', specIndex: 0 },
+    'inp-dt': { argName: 'dt', specIndex: 1 },
+    'inp-UmC': { argName: 'UmC', specIndex: 2 },
+    'inp-t': { argName: 't', specIndex: null } // t вычисляется динамически
+};
 function showMessage(text, isError = false) {
     const msgDiv = document.getElementById('message');
     if (msgDiv) {
@@ -82,6 +90,46 @@ function getSpecForField(id) {
         return specs[2];
     return null;
 }
+function updateIndicator(fieldId, isValid, message) {
+    const baseId = fieldId.replace('inp-', '');
+    const ind = document.getElementById('ind-' + baseId);
+    const msg = document.getElementById('msg-' + baseId);
+    if (ind) {
+        if (isValid) {
+            ind.textContent = '✓';
+            ind.className = 'validation-indicator valid';
+        }
+        else {
+            ind.textContent = '✗';
+            ind.className = 'validation-indicator invalid';
+        }
+    }
+    if (msg) {
+        if (isValid) {
+            msg.textContent = 'валидно';
+            msg.className = 'validation-message ok';
+        }
+        else {
+            msg.textContent = message || 'невалидно';
+            msg.className = 'validation-message error';
+        }
+    }
+}
+function resetAllIndicators() {
+    for (const fieldId of Object.keys(fieldMapping)) {
+        const baseId = fieldId.replace('inp-', '');
+        const ind = document.getElementById('ind-' + baseId);
+        const msg = document.getElementById('msg-' + baseId);
+        if (ind) {
+            ind.textContent = '';
+            ind.className = 'validation-indicator';
+        }
+        if (msg) {
+            msg.textContent = '';
+            msg.className = 'validation-message';
+        }
+    }
+}
 function validateAllFields() {
     const fields = ['inp-eta', 'inp-fC', 'inp-dt', 'inp-UmC', 'inp-t'];
     for (const id of fields) {
@@ -108,23 +156,33 @@ function setupLiveValidation() {
     const inputs = ['inp-eta', 'inp-fC', 'inp-dt', 'inp-UmC', 'inp-t'];
     inputs.forEach(id => {
         const el = document.getElementById(id);
+        // Для всех полей, кроме t, updateSubmitButton вызывается в input
+        // Для t — только в change, так как валидность зависит от fC
+        if (id !== 'inp-t') {
+            el.addEventListener('input', () => {
+                updateSubmitButton();
+            });
+        }
         el.addEventListener('change', () => {
             const val = parseFloat(el.value);
             if (isNaN(val)) {
+                updateIndicator(id, false, 'Не число');
                 updateSubmitButton();
                 return;
             }
             const spec = getSpecForField(id);
             if (!spec) {
+                updateIndicator(id, false, 'Спецификация недоступна');
                 updateSubmitButton();
                 return;
             }
             const res = validateArgument(val, spec);
             if (!res.valid) {
-                showMessage(`Ошибка в поле ${spec.name}: ${res.message}`, true);
+                updateIndicator(id, false, res.message);
                 el.setCustomValidity("Неверное значение");
             }
             else {
+                updateIndicator(id, true, 'Валидно');
                 showMessage('', false);
                 el.setCustomValidity("");
                 if (res.correctedValue !== val) {
@@ -133,9 +191,20 @@ function setupLiveValidation() {
             }
             updateSubmitButton();
         });
-        el.addEventListener('input', () => {
-            updateSubmitButton();
-        });
+    });
+    // Дополнительно: при изменении fC перепроверяем t
+    const fCInput = document.getElementById('inp-fC');
+    fCInput.addEventListener('change', () => {
+        const tEl = document.getElementById('inp-t');
+        const tVal = parseFloat(tEl.value);
+        if (!isNaN(tVal)) {
+            const tSpec = getSpecForField('inp-t');
+            if (tSpec) {
+                const tRes = validateArgument(tVal, tSpec);
+                updateIndicator('inp-t', tRes.valid, tRes.valid ? 'Валидно' : tRes.message);
+            }
+        }
+        updateSubmitButton();
     });
 }
 function renderLimitsTable() {
@@ -174,7 +243,7 @@ function renderResultsTable(mode, data) {
         return;
     tbody.innerHTML = '';
     if (mode === 'manual') {
-        theadRow.innerHTML = '<th>Аргумент</th><th>Введённое значение</th><th>Результат</th><th>Погрешность (%)</th>';
+        theadRow.innerHTML = '<th>Аргумент</th><th>Введённое значение</th><th>Результат</th><th>Типовая погрешность (%)</th>';
         const summary = data.find((d) => d.isSummary);
         const resultStr = summary ? summary.result : '-';
         const errorStr = summary ? summary.error : '-';
@@ -219,16 +288,21 @@ function renderResultsTable(mode, data) {
         }
     }
     else if (mode === 'tp') {
-        theadRow.innerHTML = '<th>fC</th><th>dt</th><th>UmC</th><th>t</th><th>η</th><th>Результат</th>';
-        for (const r of data) {
+        // ТП: подробный отчёт по валидации каждого теста
+        theadRow.innerHTML = '<th>№</th><th>Описание теста</th><th>Результат валидации</th>';
+        for (const test of data) {
             const row = document.createElement('tr');
+            let checksHtml = '<div style="font-family: monospace; font-size: 13px;">';
+            for (const check of test.checks) {
+                const icon = check.passed ? '✓' : '✗';
+                const cls = check.passed ? 'pass' : 'fail';
+                checksHtml += `<div class="tp-check ${cls}">${icon} ${check.argName} = ${fmtExp(check.value, 6)}: ${check.message}</div>`;
+            }
+            checksHtml += '</div>';
             row.innerHTML = `
-                <td>${fmtExp(r.fC, DECIMAL_PLACES_ARGS)}</td>
-                <td>${fmtExp(r.dt, DECIMAL_PLACES_ARGS)}</td>
-                <td>${fmtExp(r.UmC, DECIMAL_PLACES_ARGS)}</td>
-                <td>${fmtExp(r.t, DECIMAL_PLACES_ARGS)}</td>
-                <td>${r.eta}</td>
-                <td>${r.result}</td>
+                <td style="text-align: center;">${test.testNumber}</td>
+                <td><i>${test.description}</i></td>
+                <td>${checksHtml}</td>
             `;
             tbody.appendChild(row);
         }
@@ -258,7 +332,7 @@ function parseCSV(text, isKP) {
                 UmC: parseFloat(c2),
                 t: parseFloat(c3),
                 eta: parseInt(c4),
-                desc: isKP ? (cols[5] || 'Без описания') : 'Тестовый пример'
+                desc: cols[5] || (isKP ? 'Без описания' : 'Тест')
             });
         }
         catch (_e) {
@@ -267,6 +341,7 @@ function parseCSV(text, isKP) {
     }
     return cases;
 }
+// Простая валидация для КП — возвращает первую ошибку или null
 function validateTestCase(c) {
     const checks = [
         { val: c.fC, spec: specs[0], name: 'fC' },
@@ -287,6 +362,72 @@ function validateTestCase(c) {
     if (!isSafeT(tRes.correctedValue, c.fC))
         return `t: неопределённость cot`;
     return null;
+}
+// Подробная валидация для ТП — возвращает отчёт по каждому аргументу
+function validateTestCaseDetailed(c) {
+    const checks = [];
+    // fC
+    const fcRes = validateArgument(c.fC, specs[0]);
+    checks.push({
+        argName: 'fC',
+        value: c.fC,
+        passed: fcRes.valid,
+        message: fcRes.valid ? 'валидно' : `значение ${c.fC} вне диапазона [${fmtExp(specs[0].min_val, 2)}; ${fmtExp(specs[0].max_val, 2)}]`
+    });
+    // dt
+    const dtRes = validateArgument(c.dt, specs[1]);
+    checks.push({
+        argName: 'dt',
+        value: c.dt,
+        passed: dtRes.valid,
+        message: dtRes.valid ? 'валидно' : `значение ${c.dt} вне диапазона [${fmtExp(specs[1].min_val, 2)}; ${fmtExp(specs[1].max_val, 2)}]`
+    });
+    // UmC
+    const umcRes = validateArgument(c.UmC, specs[2]);
+    checks.push({
+        argName: 'UmC',
+        value: c.UmC,
+        passed: umcRes.valid,
+        message: umcRes.valid ? 'валидно' : `значение ${c.UmC} вне диапазона [${fmtExp(specs[2].min_val, 2)}; ${fmtExp(specs[2].max_val, 2)}]`
+    });
+    // η
+    const etaRes = validateArgument(c.eta, specs[3]);
+    checks.push({
+        argName: 'η',
+        value: c.eta,
+        passed: etaRes.valid,
+        message: etaRes.valid ? 'валидно' : `значение ${c.eta} вне диапазона [${fmtExp(specs[3].min_val, 2)}; ${fmtExp(specs[3].max_val, 2)}]`
+    });
+    // t
+    const maxT = 1.0 / c.fC;
+    const stepT = maxT / 36.0;
+    const tSpec = { name: "t", min_val: 0.0, max_val: maxT, step: stepT, allow_zero: false };
+    const tRes = validateArgument(c.t, tSpec);
+    if (!tRes.valid) {
+        checks.push({
+            argName: 't',
+            value: c.t,
+            passed: false,
+            message: `значение ${c.t} вне диапазона [0; ${fmtExp(maxT, 2)}] или равно 0`
+        });
+    }
+    else if (!isSafeT(tRes.correctedValue, c.fC)) {
+        checks.push({
+            argName: 't',
+            value: c.t,
+            passed: false,
+            message: `значение ${c.t} попадает в точку сингулярности cot(2π·fC·t) (t = n/(2·fC))`
+        });
+    }
+    else {
+        checks.push({
+            argName: 't',
+            value: c.t,
+            passed: true,
+            message: 'валидно'
+        });
+    }
+    return checks;
 }
 function downloadCSV(filename, content) {
     const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
@@ -310,37 +451,50 @@ function processLoadedData(text, isKP) {
         showMessage("Файл пуст или не содержит корректных данных.", true);
         return;
     }
-    const displayResults = [];
-    let csvContent = isKP
-        ? "Номер;fC;dt;UmC;t;eta;Описание;Результат\n"
-        : "Номер;fC;dt;UmC;t;eta;Результат\n";
-    for (const c of cases) {
-        const validationError = validateTestCase(c);
-        let resStr = "";
-        if (validationError) {
-            resStr = `Ошибка: ${validationError}`;
-        }
-        else {
-            try {
-                const res = calculateFunction(c.fC, c.dt, c.UmC, c.t, c.eta);
-                resStr = fmtExp(res, DECIMAL_PLACES_RESULT);
+    if (isKP) {
+        // КП: обычная таблица с результатами
+        const displayResults = [];
+        let csvContent = "Номер;fC;dt;UmC;t;eta;Описание;Результат\n";
+        for (const c of cases) {
+            const validationError = validateTestCase(c);
+            let resStr = "";
+            if (validationError) {
+                resStr = `Ошибка: ${validationError}`;
             }
-            catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                resStr = `Ошибка: ${msg.substring(0, 12)}`;
+            else {
+                try {
+                    const res = calculateFunction(c.fC, c.dt, c.UmC, c.t, c.eta);
+                    resStr = fmtExp(res, DECIMAL_PLACES_RESULT);
+                }
+                catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    resStr = `Ошибка: ${msg.substring(0, 12)}`;
+                }
             }
-        }
-        displayResults.push({ ...c, result: resStr });
-        if (isKP) {
+            displayResults.push({ ...c, result: resStr });
             csvContent += `${c.fC};${c.dt};${c.UmC};${c.t};${c.eta};"${c.desc}";${resStr}\n`;
         }
-        else {
-            csvContent += `${c.fC};${c.dt};${c.UmC};${c.t};${c.eta};${resStr}\n`;
-        }
+        renderResultsTable('kp', displayResults);
+        downloadCSV('results_kp.csv', csvContent);
+        showMessage(`Загружено ${cases.length} контрольных примеров. Файл результатов сохранен.`, false);
     }
-    renderResultsTable(isKP ? 'kp' : 'tp', displayResults);
-    downloadCSV(isKP ? 'results_kp.csv' : 'results_tp.csv', csvContent);
-    showMessage(`Загружено ${cases.length} ${isKP ? 'контрольных' : 'тестовых'} примеров. Файл результатов сохранен.`, false);
+    else {
+        // ТП: подробный отчёт по валидации каждого теста
+        const tpResults = [];
+        for (let i = 0; i < cases.length; i++) {
+            const c = cases[i];
+            const checks = validateTestCaseDetailed(c);
+            const allPassed = checks.every(ch => ch.passed);
+            tpResults.push({
+                testNumber: i + 1,
+                description: c.desc,
+                checks: checks,
+                allPassed: allPassed
+            });
+        }
+        renderResultsTable('tp', tpResults);
+        showMessage(`Загружено ${cases.length} тестовых примеров. Проверка валидации завершена.`, false);
+    }
 }
 document.addEventListener('DOMContentLoaded', () => {
     renderLimitsTable();
@@ -378,7 +532,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const spec = specsMap[id];
             const res = validateArgument(val, spec);
             if (!res.valid) {
-                showMessage(`Ошибка в ${spec.name}: ${res.message}`, true);
+                updateIndicator(id, false, res.message);
                 hasError = true;
                 break;
             }
@@ -389,7 +543,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const tSpec = { name: "t", min_val: 0.0, max_val: maxT, step: maxT / 36.0, allow_zero: false };
         const tRes = validateArgument(t, tSpec);
         if (!tRes.valid) {
-            showMessage(`Ошибка в t: ${tRes.message}`, true);
+            updateIndicator('inp-t', false, tRes.message);
             return;
         }
         let finalT = tRes.correctedValue;
@@ -471,6 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearBtn?.addEventListener('click', () => {
         form.reset();
         updateTLimits();
+        resetAllIndicators();
         const tbody = document.getElementById('results-body');
         if (tbody)
             tbody.innerHTML = '';

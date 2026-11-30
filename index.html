@@ -23,10 +23,7 @@
         .constraints-box ul { margin: 10px 0 0 20px; padding: 0; }
         .constraints-box li { margin-bottom: 5px; }
 
-        .table-wrapper {
-            overflow-x: auto;
-            margin: 15px 0;
-        }
+        .table-wrapper { overflow-x: auto; margin: 15px 0; }
         table { width: 100%; border-collapse: collapse; background: #fff; min-width: 600px; }
         th, td { border: 1px solid #d3d3d3; padding: 8px 10px; text-align: left; font-size: 14px; }
         th { background: #ffb6c1; font-weight: 600; white-space: nowrap; }
@@ -34,6 +31,18 @@
         .form-group { margin-bottom: 15px; }
         label { display: block; margin-bottom: 5px; font-weight: 600; color: #8b0000; }
         input[type="number"] { width: 250px; padding: 8px; border: 1px solid #d3d3d3; border-radius: 4px; font-size: 14px; }
+
+        /* Индикаторы валидности */
+        .validation-indicator {
+            display: inline-block;
+            margin-left: 10px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .validation-indicator.valid { color: #228b22; }
+        .validation-indicator.invalid { color: #dc143c; }
+        .validation-indicator.pending { color: #999; }
+
         .btn { padding: 10px 20px; background: #32cd32; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; margin-right: 10px; margin-bottom: 10px; transition: background 0.2s; }
         .btn:hover { background: #228b22; }
         .btn:disabled { background: #ccc; cursor: not-allowed; }
@@ -42,6 +51,32 @@
         .error { color: #dc143c; font-weight: 600; margin: 10px 0; }
         .success { color: #228b22; font-weight: 600; margin: 10px 0; }
         .info-text { font-size: 13px; color: #666; font-style: italic; margin-bottom: 10px; display: block; }
+
+        /* Стили для ТП-отчёта */
+        .tp-test-block { margin-bottom: 15px; padding: 10px; border-left: 3px solid #8b0000; background: #fff; }
+        .tp-test-title { font-weight: bold; margin-bottom: 5px; color: #8b0000; }
+        .tp-check { font-family: monospace; margin: 2px 0; }
+        .tp-check.pass { color: #228b22; }
+        .tp-check.fail { color: #dc143c; }
+        .validation-indicator {
+            display: inline-block;
+            margin-left: 10px;
+            font-weight: bold;
+            font-size: 14px;
+            min-width: 20px;
+        }
+        .validation-indicator.valid { color: #228b22; }
+        .validation-indicator.invalid { color: #dc143c; }
+
+        .validation-message {
+            display: inline-block;
+            margin-left: 8px;
+            font-size: 12px;
+            font-weight: normal;
+            font-style: italic;
+        }
+        .validation-message.error { color: #dc143c; }
+        .validation-message.ok { color: #228b22; }
     </style>
 </head>
 <body>
@@ -75,23 +110,23 @@
 <div class="form-container">
     <form id="input-form" novalidate>
         <div class="form-group">
-            <label for="inp-eta">η:</label>
+            <label for="inp-eta">η: <span id="ind-eta" class="validation-indicator"></span><span id="msg-eta" class="validation-message"></span></label>
             <input type="number" id="inp-eta" step="2" min="-1" max="1" value="-1" required>
         </div>
         <div class="form-group">
-            <label for="inp-fC">fC:</label>
+            <label for="inp-fC">fC: <span id="ind-fC" class="validation-indicator"></span><span id="msg-fC" class="validation-message"></span></label>
             <input type="number" id="inp-fC" step="1e6" min="1e6" max="10e9" value="1e6" required>
         </div>
         <div class="form-group">
-            <label for="inp-t">t: <span id="t-limits-info" class="info-text"></span></label>
+            <label for="inp-t">t: <span id="ind-t" class="validation-indicator"></span><span id="msg-t" class="validation-message"></span> <span id="t-limits-info" class="info-text"></span></label>
             <input type="number" id="inp-t" step="any" min="0" max="1" value="0" required>
         </div>
         <div class="form-group">
-            <label for="inp-dt">dt:</label>
+            <label for="inp-dt">dt: <span id="ind-dt" class="validation-indicator"></span><span id="msg-dt" class="validation-message"></span></label>
             <input type="number" id="inp-dt" step="10e-12" min="10e-12" max="10e-9" value="10e-12" required>
         </div>
         <div class="form-group">
-            <label for="inp-UmC">UmC:</label>
+            <label for="inp-UmC">UmC: <span id="ind-UmC" class="validation-indicator"></span><span id="msg-UmC" class="validation-message"></span></label>
             <input type="number" id="inp-UmC" step="10e-3" min="1e-3" max="1.6" value="1e-3" required>
         </div>
 
@@ -108,7 +143,7 @@
     <div id="message"></div>
 </div>
 
-<h2>Результаты вычисления</h2>
+<h2>Результаты </h2>
 <div class="table-wrapper">
     <table id="results-table">
         <thead>
